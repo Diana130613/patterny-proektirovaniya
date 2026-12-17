@@ -4,15 +4,12 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import threading
 import time
-import importlib.util
 import tkinter as tk
 from journal_model import EventCalculatorModel
 from event_store import EventStore
 from matrix import Matrix
 
 REQUEST=('1 2\n3 4','5 6\n7 8','A + B','2')
-HAS_REPO=importlib.util.find_spec('repository') is not None
-HAS_BACKGROUND=importlib.util.find_spec('background') is not None
 
 
 class JournalTests(unittest.TestCase):
@@ -68,7 +65,6 @@ class JournalTests(unittest.TestCase):
                 EventCalculatorModel(path)
 
 
-@unittest.skipUnless(HAS_REPO,'Repository starts at lab 14')
 class RepositoryTests(unittest.TestCase):
     def test_database_restart_and_delete(self):
         from repository import SqliteSessionRepository
@@ -90,7 +86,6 @@ class RepositoryTests(unittest.TestCase):
             with self.assertRaises(ValueError):second.save(' ',snapshot)
 
 
-@unittest.skipUnless(HAS_BACKGROUND,'Thread pool starts at lab 15')
 class BackgroundTests(unittest.TestCase):
     def test_worker_thread_and_duplicate_submission(self):
         from background import BackgroundCalculator
@@ -120,49 +115,44 @@ class GuiTests(unittest.TestCase):
             app=create_app(root,directory)
             presenter=app.presenter
             try:
-                if HAS_BACKGROUND:
-                    started=threading.Event();release=threading.Event()
-                    original=presenter.model.facade.calculate
-                    def delayed(*args):
-                        started.set();release.wait(3)
-                        return original(*args)
-                    with patch.object(presenter.model.facade,'calculate',side_effect=delayed):
-                        presenter.calculate()
-                        self.assertTrue(started.wait(2))
-                        for _ in range(5):root.update();time.sleep(.025)
-                        self.assertGreater(presenter.ticks,0)
-                        self.assertIsNotNone(presenter.pending)
-                        self.assertEqual(str(app.operation.cget('state')),'disabled')
-                        release.set()
-                        deadline=time.monotonic()+4
-                        while presenter.pending is not None and time.monotonic()<deadline:
-                            root.update();time.sleep(.01)
-                        self.assertIsNone(presenter.pending)
-                else:presenter.calculate()
+                started=threading.Event();release=threading.Event()
+                original=presenter.model.facade.calculate
+                def delayed(*args):
+                    started.set();release.wait(3)
+                    return original(*args)
+                with patch.object(presenter.model.facade,'calculate',side_effect=delayed):
+                    presenter.calculate()
+                    self.assertTrue(started.wait(2))
+                    for _ in range(5):root.update();time.sleep(.025)
+                    self.assertGreater(presenter.ticks,0)
+                    self.assertIsNotNone(presenter.pending)
+                    self.assertEqual(str(app.operation.cget('state')),'disabled')
+                    release.set()
+                    deadline=time.monotonic()+4
+                    while presenter.pending is not None and time.monotonic()<deadline:
+                        root.update();time.sleep(.01)
+                    self.assertIsNone(presenter.pending)
                 self.assertEqual(presenter.model.store.result.data,[[6,8],[10,12]])
                 presenter.undo()
                 self.assertIsNone(presenter.model.store.result)
                 presenter.replay()
                 self.assertIsNone(presenter.model.store.result)
-                if HAS_REPO:
-                    presenter.save_database()
-                    self.assertEqual(len(presenter.model.repository.list_all()),1)
-                    app.a_text.delete('1.0','end');app.a_text.insert('1.0','9')
-                    presenter.load_database()
-                    self.assertEqual(app.a_text.get('1.0','end-1c'),'1 2\n3 4')
-                if HAS_BACKGROUND:
-                    app.a_text.delete('1.0','end');app.a_text.insert('1.0','x')
-                    with patch.object(app,'show_error') as error:
-                        presenter.calculate()
-                        deadline=time.monotonic()+4
-                        while presenter.pending is not None and time.monotonic()<deadline:
-                            root.update();time.sleep(.01)
-                        self.assertEqual(error.call_count,1)
-                    self.assertIsNone(presenter.model.store.result)
-                    self.assertEqual(str(app.operation.cget('state')),'readonly')
+                presenter.save_database()
+                self.assertEqual(len(presenter.model.repository.list_all()),1)
+                app.a_text.delete('1.0','end');app.a_text.insert('1.0','9')
+                presenter.load_database()
+                self.assertEqual(app.a_text.get('1.0','end-1c'),'1 2\n3 4')
+                app.a_text.delete('1.0','end');app.a_text.insert('1.0','x')
+                with patch.object(app,'show_error') as error:
+                    presenter.calculate()
+                    deadline=time.monotonic()+4
+                    while presenter.pending is not None and time.monotonic()<deadline:
+                        root.update();time.sleep(.01)
+                    self.assertEqual(error.call_count,1)
+                self.assertIsNone(presenter.model.store.result)
+                self.assertEqual(str(app.operation.cget('state')),'readonly')
             finally:
-                if HAS_BACKGROUND:presenter.close()
-                else:root.destroy()
+                presenter.close()
 
 
 if __name__=='__main__':unittest.main(verbosity=2)

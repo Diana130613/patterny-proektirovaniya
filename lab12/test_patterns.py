@@ -1,16 +1,10 @@
-
 import unittest
-import importlib.util
 import tkinter as tk
 from unittest.mock import patch
 from matrix import Matrix
 from facade import CalculatorFacade
 from validation import CalculationRequest, validation_chain
 
-HAS_SESSION = importlib.util.find_spec('memento') is not None
-HAS_EVENTS = importlib.util.find_spec('events') is not None
-HAS_STRATEGY = importlib.util.find_spec('algorithms') is not None
-HAS_MVP = importlib.util.find_spec('presenter') is not None
 
 
 class ChainTests(unittest.TestCase):
@@ -56,7 +50,6 @@ class ChainTests(unittest.TestCase):
         self.assertEqual(request.checks[-1], 'Audit')
 
 
-@unittest.skipUnless(HAS_SESSION, 'starting at lab 9')
 class SnapshotTests(unittest.TestCase):
     def test_isolation_and_restore(self):
         from memento import CalculatorSession, SnapshotHistory
@@ -85,7 +78,6 @@ class SnapshotTests(unittest.TestCase):
         self.assertIsNone(session.result)
 
 
-@unittest.skipUnless(HAS_EVENTS, 'starting at lab 10')
 class EventTests(unittest.TestCase):
     def test_notifications_and_recovery(self):
         from events import CalculationContext
@@ -117,7 +109,6 @@ class EventTests(unittest.TestCase):
         self.assertEqual(context.calculate(action).data, [[1]])
 
 
-@unittest.skipUnless(HAS_STRATEGY, 'starting at lab 11')
 class StrategyTests(unittest.TestCase):
     def test_rectangular_and_zero(self):
         from algorithms import StandardMultiplication, TransposedMultiplication
@@ -145,59 +136,34 @@ class GuiTests(unittest.TestCase):
         root = tk.Tk()
         root.withdraw()
         try:
-            if HAS_MVP:
-                from app import create_app
-                app = create_app(root)
-                calculate, undo = app.presenter.calculate, app.presenter.undo
-                get_result = lambda: app.presenter.model.store.result
-                error_target = 'view.messagebox.showerror'
-            else:
-                from app import MatrixCalculatorApp
-                app = MatrixCalculatorApp(root)
-                calculate, undo = app.calculate, app.undo
-                get_result = lambda: app.result
-                error_target = 'base_app.messagebox.showerror'
+            from app import create_app
+            app = create_app(root)
             app.operation.set('A + B')
-            calculate()
-            self.assertEqual(get_result().data, [[6,8],[10,12]])
+            app.presenter.calculate()
+            self.assertEqual(app.presenter.model.store.result.data, [[6,8],[10,12]])
             app.operation.set('A - B')
-            calculate()
-            undo()
-            self.assertEqual(get_result().data, [[6,8],[10,12]])
+            app.presenter.calculate()
+            app.presenter.undo()
+            self.assertEqual(app.presenter.model.store.result.data, [[6,8],[10,12]])
             app.a_text.delete('1.0', 'end')
             app.a_text.insert('1.0', 'x')
-            with patch(error_target) as error:
-                calculate()
+            with patch('view.messagebox.showerror') as error:
+                app.presenter.calculate()
                 self.assertEqual(error.call_count, 1)
-            self.assertEqual(get_result().data, [[6,8],[10,12]])
+            self.assertEqual(app.presenter.model.store.result.data, [[6,8],[10,12]])
             app.a_text.delete('1.0', 'end')
             app.a_text.insert('1.0', '1 2\n3 4')
-            if HAS_SESSION:
-                if HAS_MVP:
-                    app.presenter.save_session()
-                else:
-                    app.session_action('save_session')
-                app.a_text.delete('1.0', 'end')
-                app.a_text.insert('1.0', '99')
-                if HAS_MVP:
-                    app.presenter.restore_session()
-                else:
-                    app.session_action('restore_session')
-                self.assertEqual(app.a_text.get('1.0', 'end-1c'), '1 2\n3 4')
-                self.assertEqual(get_result().data, [[6,8],[10,12]])
-                if not HAS_MVP:
-                    app.operation.set('A × число')
-                    app.mediator.notify('operation_changed')
-                    self.assertEqual(str(app.scalar.cget('state')), 'normal')
-            if HAS_STRATEGY:
-                app.operation.set('A × B')
-                app.algorithm.current(1)
-                if HAS_MVP:
-                    app.presenter.change_strategy(app.algorithm.get())
-                else:
-                    app.change_strategy()
-                calculate()
-                self.assertEqual(get_result().data, [[19,22],[43,50]])
+            app.presenter.save_session()
+            app.a_text.delete('1.0', 'end')
+            app.a_text.insert('1.0', '99')
+            app.presenter.restore_session()
+            self.assertEqual(app.a_text.get('1.0', 'end-1c'), '1 2\n3 4')
+            self.assertEqual(app.presenter.model.store.result.data, [[6,8],[10,12]])
+            app.operation.set('A × B')
+            app.algorithm.current(1)
+            app.presenter.change_strategy(app.algorithm.get())
+            app.presenter.calculate()
+            self.assertEqual(app.presenter.model.store.result.data, [[19,22],[43,50]])
             root.update_idletasks()
         finally:
             root.destroy()
